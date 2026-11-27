@@ -574,7 +574,8 @@ contract PropertyFundingTest is BaseTest {
             MIN_INVESTMENT,
             MAX_ACCREDITED_INVESTMENT,
             MAX_NON_ACCREDITED_INVESTMENT,
-            "ipfs://QmTestHash"
+            "ipfs://QmTestHash",
+            false
         );
     }
 
@@ -595,7 +596,8 @@ contract PropertyFundingTest is BaseTest {
             MIN_INVESTMENT,
             MAX_ACCREDITED_INVESTMENT,
             MAX_NON_ACCREDITED_INVESTMENT,
-            "ipfs://QmTestHash"
+            "ipfs://QmTestHash",
+            false
         );
         assertEq(PropertyFunding(f).deadline(), exactMax);
     }
@@ -624,7 +626,8 @@ contract PropertyFundingTest is BaseTest {
             FUNDING_GOAL, block.timestamp + DEADLINE_OFFSET,
             ROI_BPS, block.timestamp + 60 days, block.timestamp + 540 days,
             MIN_INVESTMENT, MAX_ACCREDITED_INVESTMENT, MAX_NON_ACCREDITED_INVESTMENT,
-            "ipfs://QmTestHash"
+            "ipfs://QmTestHash",
+            false
         );
     }
 
@@ -642,7 +645,8 @@ contract PropertyFundingTest is BaseTest {
             bigMin,                    // minInvestment > maxAccreditedInvestment
             MAX_ACCREDITED_INVESTMENT,
             MAX_NON_ACCREDITED_INVESTMENT,
-            "ipfs://QmTestHash"
+            "ipfs://QmTestHash",
+            false
         );
     }
 
@@ -658,7 +662,8 @@ contract PropertyFundingTest is BaseTest {
             bigMin,                       // minInvestment > maxNonAccreditedUSInvestment
             MAX_ACCREDITED_INVESTMENT,
             MAX_NON_ACCREDITED_INVESTMENT,
-            "ipfs://QmTestHash"
+            "ipfs://QmTestHash",
+            false
         );
     }
 
@@ -762,7 +767,8 @@ contract PropertyFundingTest is BaseTest {
             block.timestamp + DEADLINE_OFFSET,
             ROI_BPS, block.timestamp + 60 days, block.timestamp + 540 days,
             MIN_INVESTMENT, MAX_ACCREDITED_INVESTMENT, MAX_NON_ACCREDITED_INVESTMENT,
-            "ipfs://QmTestHash"
+            "ipfs://QmTestHash",
+            false
         );
     }
 
@@ -777,7 +783,8 @@ contract PropertyFundingTest is BaseTest {
             block.timestamp + DEADLINE_OFFSET,
             ROI_BPS, block.timestamp + 60 days, block.timestamp + 540 days,
             MIN_INVESTMENT, MAX_ACCREDITED_INVESTMENT, MAX_NON_ACCREDITED_INVESTMENT,
-            "ipfs://QmTestHash"
+            "ipfs://QmTestHash",
+            false
         );
         assertEq(PropertyFunding(f).fundingGoal(), capacity);
     }
@@ -796,7 +803,8 @@ contract PropertyFundingTest is BaseTest {
             block.timestamp + DEADLINE_OFFSET,
             ROI_BPS, block.timestamp + 60 days, block.timestamp + 540 days,
             MIN_INVESTMENT, MAX_ACCREDITED_INVESTMENT, MAX_NON_ACCREDITED_INVESTMENT,
-            "ipfs://QmTestHash"
+            "ipfs://QmTestHash",
+            false
         );
         PropertyFunding sm = PropertyFunding(f);
 
@@ -952,5 +960,49 @@ contract PropertyFundingTest is BaseTest {
         vm.expectRevert(PropertyFunding.NothingToSweep.selector);
         vm.prank(multisig);
         funding.sweepStrayUSDC();
+    }
+
+    // ─── Company-investor gate (allowCompanyInvestors) ─────────────────────────
+
+    /// @dev Attest `who` as a Reg S company (KYB) via the 8-arg form (isCompany = true).
+    function _attestCompany(address who) internal {
+        vm.prank(attester);
+        registry.issueAttestation(
+            who, false, false, true, "UA", uint64(block.timestamp + 365 days), bytes32(0), true
+        );
+    }
+
+    function test_Invest_CompanyBlocked_WhenDisallowed() public {
+        // Default `funding` is individuals-only (allowCompanyInvestors == false).
+        assertFalse(funding.allowCompanyInvestors());
+        address company = makeAddr("companyA");
+        _attestCompany(company);
+        _fundInvestor(company, address(funding), MIN_INVESTMENT);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(PropertyFunding.CompaniesNotAllowed.selector, company)
+        );
+        vm.prank(company);
+        funding.invest(MIN_INVESTMENT);
+    }
+
+    function test_Invest_CompanyAllowed_WhenEnabled() public {
+        (PropertyFunding openFunding,,) = _createProject(true);
+        assertTrue(openFunding.allowCompanyInvestors());
+        address company = makeAddr("companyB");
+        _attestCompany(company);
+        _fundInvestor(company, address(openFunding), MIN_INVESTMENT);
+
+        vm.prank(company);
+        openFunding.invest(MIN_INVESTMENT);
+        assertEq(openFunding.investments(company), MIN_INVESTMENT);
+    }
+
+    function test_Invest_Individual_AllowedWhenCompaniesDisallowed() public {
+        // bob is an individual (Reg S); the default `funding` is individuals-only.
+        _fundInvestor(bob, address(funding), MIN_INVESTMENT);
+        vm.prank(bob);
+        funding.invest(MIN_INVESTMENT);
+        assertEq(funding.investments(bob), MIN_INVESTMENT);
     }
 }

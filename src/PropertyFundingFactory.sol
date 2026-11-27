@@ -102,6 +102,7 @@ contract PropertyFundingFactory is AccessControl {
      * @param maxAccreditedInvestment      Reg D 506(c) cumulative cap per investor, e.g. 25_000e6
      * @param maxNonAccreditedUSInvestment Reg D 506(b) cumulative cap per investor, e.g. 2_500e6
      * @param offeringDocHash              IPFS CID of the legal offering documents — permanent, never changes
+     * @param allowCompanyInvestors        If false, invest() rejects company (KYB) wallets — individuals only
      * @return fundingContract             Deployed PropertyFunding address
      * @return tokenContract               Deployed PropertyToken address
      * @return roiDistributor              Deployed ROIDistributor address
@@ -119,7 +120,8 @@ contract PropertyFundingFactory is AccessControl {
         uint256          minInvestment,
         uint256          maxAccreditedInvestment,
         uint256          maxNonAccreditedUSInvestment,
-        string  calldata offeringDocHash
+        string  calldata offeringDocHash,
+        bool             allowCompanyInvestors
     ) external onlyRole(ADMIN_ROLE) returns (address fundingContract, address tokenContract, address roiDistributor) {
         if (spvAdmin == address(0) || spvTreasury == address(0)) revert ZeroAddress();
         // M-2: spvAdmin and spvTreasury must be different Safes — same address defeats role split
@@ -171,7 +173,8 @@ contract PropertyFundingFactory is AccessControl {
                     minInvestment:                minInvestment,
                     maxAccreditedInvestment:      maxAccreditedInvestment,
                     maxNonAccreditedUSInvestment: maxNonAccreditedUSInvestment,
-                    offeringDocHash:              offeringDocHash
+                    offeringDocHash:              offeringDocHash,
+                    allowCompanyInvestors:        allowCompanyInvestors
                 })
             )
         );

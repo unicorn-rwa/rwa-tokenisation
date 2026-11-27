@@ -67,6 +67,7 @@ contract KYCRegistry is IKYCRegistry, AccessControl, Pausable {
         bytes2  countryCode;        // ISO 3166-1 alpha-2, e.g. "US", "UA"
         uint64  expiresAt;          // unix timestamp — attestations expire (<= MAX_ATTESTATION_DURATION ahead)
         bool    revoked;
+        bool    isCompany;          // true = business/legal entity (KYB); false = individual (KYC)
     }
 
     mapping(address => Attestation) private _attestations;
@@ -97,8 +98,11 @@ contract KYCRegistry is IKYCRegistry, AccessControl, Pausable {
     /**
      * @notice Issue or overwrite an attestation for a wallet.
      *         Exactly one of accreditedInvestor / nonAccreditedUS / regSEligible must be true.
-     * @param pmIdHash  keccak256(pmInvestorId) for webhook reverse-lookup.
-     *                  Pass bytes32(0) for non-US (Synaps-only) investors.
+     * @param pmIdHash   keccak256(pmInvestorId) for webhook reverse-lookup.
+     *                   Pass bytes32(0) for non-US (Synaps-only) investors.
+     * @param isCompany_ true if verified as a business/legal entity (KYB); false for an
+     *                   individual (KYC). Read by PropertyFunding.invest() when a property
+     *                   disallows company investors.
      */
     function issueAttestation(
         address wallet,
@@ -107,8 +111,9 @@ contract KYCRegistry is IKYCRegistry, AccessControl, Pausable {
         bool regSEligible,
         bytes2 countryCode,
         uint64 expiresAt,
-        bytes32 pmIdHash
-    ) external onlyRole(ATTESTER_ROLE) whenNotPaused {
+        bytes32 pmIdHash,
+        bool isCompany_
+    ) public onlyRole(ATTESTER_ROLE) whenNotPaused {
         if (wallet == address(0)) revert ZeroAddress();
         // M-1: prevent silent overwrite of an active attestation — revoke first
         if (isVerified(wallet)) revert AttestationAlreadyActive();
@@ -130,7 +135,8 @@ contract KYCRegistry is IKYCRegistry, AccessControl, Pausable {
             regSEligible:       regSEligible,
             countryCode:        countryCode,
             expiresAt:          expiresAt,
-            revoked:            false
+            revoked:            false,
+            isCompany:          isCompany_
         });
 
         if (pmIdHash != bytes32(0)) {
@@ -138,6 +144,26 @@ contract KYCRegistry is IKYCRegistry, AccessControl, Pausable {
         }
 
         emit AttestationIssued(wallet, accreditedInvestor, nonAccreditedUS, regSEligible, countryCode, expiresAt);
+    }
+
+    /**
+     * @notice Back-compat overload — issues an INDIVIDUAL (non-company) attestation.
+     *         Lets the existing attester flow (which doesn't yet distinguish entities via KYB)
+     *         keep calling the 7-arg form; the company flag defaults to false. Forwards to the
+     *         canonical 8-arg form, so ATTESTER_ROLE / whenNotPaused are enforced there.
+     */
+    function issueAttestation(
+        address wallet,
+        bool accreditedInvestor,
+        bool nonAccreditedUS,
+        bool regSEligible,
+        bytes2 countryCode,
+        uint64 expiresAt,
+        bytes32 pmIdHash
+    ) external {
+        issueAttestation(
+            wallet, accreditedInvestor, nonAccreditedUS, regSEligible, countryCode, expiresAt, pmIdHash, false
+        );
     }
 
     /// @notice Revoke attestation — called on PM webhook (accreditation.expired/revoked)
@@ -190,6 +216,13 @@ contract KYCRegistry is IKYCRegistry, AccessControl, Pausable {
     /// @notice True if investor is eligible under Reg D 506(c), Reg D 506(b), or Reg S
     function isEligibleInvestor(address wallet) public view returns (bool) {
         return isAccredited(wallet) || isNonAccreditedUS(wallet) || isRegSEligible(wallet);
+    }
+
+    /// @notice True if the wallet was attested as a business/legal entity (KYB) rather than an
+    ///         individual (KYC). Returns the raw stored flag — only meaningful for a verified
+    ///         wallet, which PropertyFunding.invest() confirms first via isEligibleInvestor().
+    function isCompany(address wallet) external view returns (bool) {
+        return _attestations[wallet].isCompany;
     }
 
     // ─── View helpers ──────────────────────────────────────────────────────────

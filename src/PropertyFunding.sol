@@ -68,6 +68,10 @@ contract PropertyFunding is AccessControl, Pausable, ReentrancyGuard {
     uint256        public immutable maxAccreditedInvestment;   // Reg D 506(c) cap per investor (default 25_000e6)
     uint256        public immutable maxNonAccreditedUSInvestment; // Reg D 506(b) cap per investor (default 2_500e6)
 
+    // Whether companies / legal entities (KYB) may invest. When false, invest() rejects any
+    // wallet attested as a company — individuals (KYC) only. Set at deploy, immutable.
+    bool           public immutable allowCompanyInvestors;
+
     // PropertyToken uses 18 decimals, USDC uses 6 → scale by 1e12
     uint256 public constant DECIMALS_FACTOR = 1e12;
 
@@ -140,6 +144,7 @@ contract PropertyFunding is AccessControl, Pausable, ReentrancyGuard {
     error ExceedsInvestorLimit(uint256 limit, uint256 wouldBeTotal);
     error RestrictedCountry(address investor, bytes2 country);
     error NotEligibleInvestor(address investor);
+    error CompaniesNotAllowed(address investor);
     error NothingToRefund();
     error NotAnInvestor();
     error ZeroAddress();
@@ -170,7 +175,8 @@ contract PropertyFunding is AccessControl, Pausable, ReentrancyGuard {
         uint256 minInvestment_,
         uint256 maxAccreditedInvestment_,
         uint256 maxNonAccreditedUSInvestment_,
-        string memory offeringDocHash_
+        string memory offeringDocHash_,
+        bool allowCompanyInvestors_
     ) {
         if (
             usdc_ == address(0) ||
@@ -210,6 +216,7 @@ contract PropertyFunding is AccessControl, Pausable, ReentrancyGuard {
         maxAccreditedInvestment     = maxAccreditedInvestment_;
         maxNonAccreditedUSInvestment = maxNonAccreditedUSInvestment_;
         offeringDocHash             = offeringDocHash_;
+        allowCompanyInvestors       = allowCompanyInvestors_;
 
         _grantRole(DEFAULT_ADMIN_ROLE, admin_);
         _grantRole(ADMIN_ROLE, admin_);
@@ -235,6 +242,10 @@ contract PropertyFunding is AccessControl, Pausable, ReentrancyGuard {
 
         bytes2 country = kycRegistry.getCountry(msg.sender);
         if (kycRegistry.isCountryRestricted(country)) revert RestrictedCountry(msg.sender, country);
+
+        // Company-investor gate: individuals-only properties reject entity (KYB) investors.
+        if (!allowCompanyInvestors && kycRegistry.isCompany(msg.sender))
+            revert CompaniesNotAllowed(msg.sender);
 
         // Enforce per-investor-type cumulative cap for this property
         // Reg S (non-US) investors have no cap — only US tracks apply

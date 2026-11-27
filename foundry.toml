@@ -10,10 +10,69 @@ remappings = [
     "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
 ]
 
+# Lets PropertyDeploy.s.sol write the createProject() calldata file in production
+# (CALLDATA_ONLY / mainnet) mode via vm.writeFile.
+fs_permissions = [{ access = "read-write", path = "./" }]
+
+# base testnet 0xBDF8278cE082F7Fa1E65b364D537e20f6201ebcC
+# base mainnet 0xC30CcC7513b4605bEeBAB3037a69D8C26Cf53a3F
+
+[invariant]
+runs = 256
+depth = 128
+fail_on_revert = false   # handlers bound inputs; reverts on bad paths are expected
+call_override = false
+
+[profile.mainnet]
+libraries = ["src/lib/PropertyFundingDeployer.sol:PropertyFundingDeployer:0xC30CcC7513b4605bEeBAB3037a69D8C26Cf53a3F"]
+
+[profile.sepolia]
+libraries = ["src/lib/PropertyFundingDeployer.sol:PropertyFundingDeployer:0xBDF8278cE082F7Fa1E65b364D537e20f6201ebcC"]
+
+# forge lint is advisory only (never blocks the build). These lints are silenced on
+# purpose — NOT fixed — because acting on them would break the public ABI or add no value:
+#   • naming lints (mixed-case-*, screaming-snake-case-immutable): USDC/ROI/US/KYC are
+#     intentional domain acronyms, and renaming any public fn/var/immutable changes its
+#     selector/getter → breaks the frontend + backend that call them by name.
+#   • unsafe-typecast: the bytes2("US") country-code casts are safe by construction.
+#   • asm-keccak256 / unwrapped-modifier-logic: micro gas/size tricks; readability wins and
+#     the factory is well under the EIP-170 limit.
+# test/ and script/ lint noise (unchecked-transfer asserts, test-address casts) is ignored.
+[lint]
+exclude_lints = [
+    "mixed-case-variable",
+    "mixed-case-function",
+    "screaming-snake-case-immutable",
+    "unsafe-typecast",
+    "asm-keccak256",
+    "unwrapped-modifier-logic",
+    "erc20-unchecked-transfer",   # only in tests; src uses SafeERC20
+    "unused-import",
+]
+
+# The default-profile `libraries` pin above is required when DEPLOYING the factory
+# (links PropertyFundingDeployer at its real on-chain address), but it breaks
+# `forge test`: the test EVM has no code at the pinned address, so every suite that
+# deploys the factory reverts in setUp with an empty delegatecall. Run tests with
+# the pin cleared via this profile:
+# FOUNDRY_PROFILE=test forge test
+[profile.test]
+libraries = []
+# The repo's default out/ and parts of cache/ are root-owned (created by an earlier
+# forge run as root on the droplet), so forge can't write them. Give the test profile
+# its own user-owned artifact + cache dirs — no sudo, no touching the root-owned ones.
+out = "out-test"
+cache_path = "cache-test"
+
 [rpc_endpoints]
 base_sepolia = "https://sepolia.base.org"
 base_mainnet  = "https://mainnet.base.org"
 
+# Etherscan API V2 (unified). The old per-chain V1 endpoints (api-sepolia.basescan.org,
+# api.basescan.org) are deprecated → verification against them returns NOTOK. V2 uses ONE
+# endpoint + a `chainid`, and ONE Etherscan key that works across all chains incl. Base.
+# Get the key at etherscan.io (Basescan accounts were merged into Etherscan V2). With this
+# config you can drop `--verifier-url` entirely — forge derives the V2 URL from the chain.
 [etherscan]
-base_sepolia = { key = "${BASESCAN_API_KEY}", url = "https://api-sepolia.basescan.org/api" }
-base         = { key = "${BASESCAN_API_KEY}", url = "https://api.basescan.org/api" }
+base_sepolia = { key = "${BASESCAN_API_KEY}", chain = 84532 }
+base         = { key = "${BASESCAN_API_KEY}", chain = 8453 }

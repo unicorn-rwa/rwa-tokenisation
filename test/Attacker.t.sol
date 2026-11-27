@@ -84,7 +84,8 @@ contract AttackerTest is BaseTest {
             "ShortKYCProject", "SKP", multisig, spvTreasury,
             FUNDING_GOAL, block.timestamp + 90 days,
             ROI_BPS, block.timestamp + 100 days, block.timestamp + 180 days,
-            MIN_INVESTMENT, MAX_ACCREDITED_INVESTMENT, MAX_NON_ACCREDITED_INVESTMENT, "ipfs://short"
+            MIN_INVESTMENT, MAX_ACCREDITED_INVESTMENT, MAX_NON_ACCREDITED_INVESTMENT, "ipfs://short",
+            false
         );
         PropertyFunding shortFunding = PropertyFunding(shortF);
 
@@ -636,7 +637,8 @@ contract AttackerTest is BaseTest {
             MIN_INVESTMENT,
             MAX_ACCREDITED_INVESTMENT,
             MAX_NON_ACCREDITED_INVESTMENT,
-            "ipfs://test"
+            "ipfs://test",
+            false
         );
         vm.stopPrank();
 

@@ -9,4 +9,5 @@ interface IKYCRegistry {
     function isEligibleInvestor(address wallet) external view returns (bool);
     function getCountry(address wallet) external view returns (bytes2);
     function isCountryRestricted(bytes2 countryCode) external view returns (bool);
+    function isCompany(address wallet) external view returns (bool);
 }

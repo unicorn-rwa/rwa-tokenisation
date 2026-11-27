@@ -78,13 +78,26 @@ contract PropertyDeploy is Script {
         bool isLocal   = keccak256(bytes(env)) == keccak256(bytes("local"));
         bool isMainnet = keccak256(bytes(env)) == keccak256(bytes("mainnet"));
 
+        // Production runs the factory admin as a Gnosis Safe — there is no private key
+        // to broadcast from. In that mode we DON'T deploy: we encode createProject()
+        // calldata for the Safe to execute, print it, and write it to a file. Runs with
+        // NO --account and NO --broadcast (no RPC required). Force on any env with
+        // CALLDATA_ONLY=true.
+        bool buildCalldataOnly = isMainnet || vm.envOr("CALLDATA_ONLY", false);
+
         // Factory address is always required — set it from Deploy.s.sol output.
         address factoryAddr = vm.envAddress("FACTORY_ADDRESS");
         PropertyFundingFactory factory = PropertyFundingFactory(factoryAddr);
 
-        // Read usdc + kycRegistry from the factory — needed for verification args.
-        address usdcAddr        = factory.usdc();
-        address kycRegistryAddr = factory.kycRegistry();
+        // Read usdc + kycRegistry from the factory (needs RPC) — only used to print the
+        // verification args after a real broadcast. Skipped in calldata-only mode so the
+        // script runs fully offline.
+        address usdcAddr;
+        address kycRegistryAddr;
+        if (!buildCalldataOnly) {
+            usdcAddr        = factory.usdc();
+            kycRegistryAddr = factory.kycRegistry();
+        }
 
         // -- Property parameters per environment ------------------------------
         address spvAdmin;
@@ -100,6 +113,10 @@ contract PropertyDeploy is Script {
         uint256 maxAccreditedInvestment;
         uint256 maxNonAccreditedUSInvestment;
         string memory offeringDocHash;
+
+        // Company (entity) investing policy for this property. Default individuals-only;
+        // set ALLOW_COMPANY_INVESTORS=true to let KYB-verified entities invest.
+        bool allowCompanyInvestors = vm.envOr("ALLOW_COMPANY_INVESTORS", false);
 
         if (isLocal) {
             spvAdmin    = vm.envOr("SPV_ADMIN_ADDRESS",    ANVIL_ADMIN);
@@ -138,8 +155,10 @@ contract PropertyDeploy is Script {
         console2.log("Environment  :", env);
         console2.log("Factory      :", factoryAddr);
         console2.log("Caller       :", msg.sender);
-        console2.log("USDC         :", usdcAddr);
-        console2.log("KYCRegistry  :", kycRegistryAddr);
+        if (!buildCalldataOnly) {
+            console2.log("USDC         :", usdcAddr);
+            console2.log("KYCRegistry  :", kycRegistryAddr);
+        }
         console2.log("spvAdmin     :", spvAdmin);
         console2.log("spvTreasury  :", spvTreasury);
         console2.log("Token name   :", tokenName);
@@ -152,6 +171,31 @@ contract PropertyDeploy is Script {
         console2.log("Max non-acc. :", maxNonAccreditedUSInvestment);
         console2.log("Offering doc :", offeringDocHash);
         console2.log("");
+
+        // ── Production / calldata-only: emit Safe calldata and stop ──────────────
+        // No EOA signer for a Safe admin — hand the encoded call to the Safe instead
+        // of broadcasting. Returns before vm.startBroadcast(), so --account is never
+        // needed.
+        if (buildCalldataOnly) {
+            _emitCalldata(
+                factoryAddr,
+                tokenName,
+                tokenSymbol,
+                spvAdmin,
+                spvTreasury,
+                fundingGoal,
+                deadline,
+                expectedROIBps,
+                estimatedStartDate,
+                estimatedEndDate,
+                minInvestment,
+                maxAccreditedInvestment,
+                maxNonAccreditedUSInvestment,
+                offeringDocHash,
+                allowCompanyInvestors
+            );
+            return;
+        }
 
         vm.startBroadcast();
 
@@ -168,7 +212,8 @@ contract PropertyDeploy is Script {
             minInvestment,
             maxAccreditedInvestment,
             maxNonAccreditedUSInvestment,
-            offeringDocHash
+            offeringDocHash,
+            allowCompanyInvestors
         );
 
         vm.stopBroadcast();
@@ -253,5 +298,64 @@ contract PropertyDeploy is Script {
             console2.log("  2. spvAdmin Safe: call funding.setActive() once fiat conversion is complete");
             console2.log("  3. spvTreasury Safe: call roi.depositReturns() when property completes");
         }
+    }
+
+    /// @dev Encode factory.createProject() calldata for a Gnosis Safe to execute,
+    ///      print it (copy from output), and write it to a file. Path from CALLDATA_OUT,
+    ///      default ./createProject-calldata.txt. No signing, no broadcast, no RPC.
+    function _emitCalldata(
+        address factoryAddr,
+        string memory tokenName,
+        string memory tokenSymbol,
+        address spvAdmin,
+        address spvTreasury,
+        uint256 fundingGoal,
+        uint256 deadline,
+        uint256 expectedROIBps,
+        uint256 estimatedStartDate,
+        uint256 estimatedEndDate,
+        uint256 minInvestment,
+        uint256 maxAccreditedInvestment,
+        uint256 maxNonAccreditedUSInvestment,
+        string memory offeringDocHash,
+        bool allowCompanyInvestors
+    ) internal {
+        // abi.encodeCall type-checks the args against the function signature — a wrong
+        // order or type is a compile error, not a silently mis-encoded Safe tx.
+        bytes memory callData = abi.encodeCall(
+            PropertyFundingFactory.createProject,
+            (
+                tokenName,
+                tokenSymbol,
+                spvAdmin,
+                spvTreasury,
+                fundingGoal,
+                deadline,
+                expectedROIBps,
+                estimatedStartDate,
+                estimatedEndDate,
+                minInvestment,
+                maxAccreditedInvestment,
+                maxNonAccreditedUSInvestment,
+                offeringDocHash,
+                allowCompanyInvestors
+            )
+        );
+
+        string memory hexData = vm.toString(callData);
+
+        console2.log("=== Safe transaction: factory.createProject() ===");
+        console2.log("  To    :", factoryAddr);
+        console2.log("  Value : 0");
+        console2.log("  Data  :");
+        console2.log(hexData);
+        console2.log("");
+
+        string memory outPath = vm.envOr("CALLDATA_OUT", string("./createProject-calldata.txt"));
+        vm.writeFile(outPath, hexData);
+        console2.log("  Saved to :", outPath);
+        console2.log("");
+        console2.log("Submit in Safe{Wallet}: New tx -> Transaction Builder ->");
+        console2.log("  To = factory, ETH value = 0, paste the hex above as custom data.");
     }
 }

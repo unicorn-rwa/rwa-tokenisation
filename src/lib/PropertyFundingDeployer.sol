@@ -52,6 +52,7 @@ library PropertyFundingDeployer {
         uint256 maxAccreditedInvestment;
         uint256 maxNonAccreditedUSInvestment;
         string  offeringDocHash;
+        bool    allowCompanyInvestors;
     }
 
     /// @notice Deploy a PropertyFunding contract and return its address.
@@ -72,7 +73,8 @@ library PropertyFundingDeployer {
                 p.minInvestment,
                 p.maxAccreditedInvestment,
                 p.maxNonAccreditedUSInvestment,
-                p.offeringDocHash
+                p.offeringDocHash,
+                p.allowCompanyInvestors
             )
         );
     }

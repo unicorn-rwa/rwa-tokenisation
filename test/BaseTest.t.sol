@@ -122,6 +122,14 @@ abstract contract BaseTest is Test {
         internal
         returns (PropertyFunding funding, PropertyToken token, ROIDistributor roi)
     {
+        return _createProject(false); // default: individuals only
+    }
+
+    /// @dev Deploy a default project, choosing whether company (KYB) investors are allowed.
+    function _createProject(bool allowCompany)
+        internal
+        returns (PropertyFunding funding, PropertyToken token, ROIDistributor roi)
+    {
         vm.prank(admin);
         (address f, address t, address r) = factory.createProject(
             "PropToken LA-2024-01",
@@ -136,7 +144,8 @@ abstract contract BaseTest is Test {
             MIN_INVESTMENT,
             MAX_ACCREDITED_INVESTMENT,
             MAX_NON_ACCREDITED_INVESTMENT,
-            "ipfs://QmTestHash"
+            "ipfs://QmTestHash",
+            allowCompany
         );
         funding = PropertyFunding(f);
         token   = PropertyToken(t);
